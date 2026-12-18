@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ThePlug — Accueil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Mr+Dafoe&family=Work+Sans:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="accueil.css">
+</head>
+
+<body>
+  <canvas id="scene" aria-label="Un artiste capuché devant son ordinateur dans une chambre sombre"></canvas>
+
+  <div class="hud">
+    <h1 class="sr-only">ThePlug</h1>
+    <p id="hint">Clique sur l’ordinateur pour te connecter</p>
+    <button id="ouvrir" class="btn">Se connecter</button>
+  </div>
+
+  <!-- Three.js (bibliothèque 3D) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const reduit = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // ----- Clic sur l'écran : fondu vers le noir puis page de connexion -----
+    function ouvrir() {
+      document.body.classList.add("sortie");
+      setTimeout(() => { location.href = "connexion.html"; }, reduit ? 0 : 450);
+    }
+    // Ces deux fonctions sont remplacées par la version 3D si la 3D se charge
+    let aller = ouvrir;
+    let retourner = () => {};
+
+    $("ouvrir").addEventListener("click", () => aller());
+    // Si on revient en arrière avec le navigateur, on repart de la scène de départ
+    addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+
+    // ----- La scène 3D -----
+    if (window.THREE) init3D();
+    else $("hint").textContent = "La 3D ne s’est pas chargée (internet requis). Utilise le bouton ci-dessous.";
+
+    function init3D() {
+      const renderer = new THREE.WebGLRenderer({ canvas: $("scene"), antialias: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x07070d);
+      scene.fog = new THREE.Fog(0x07070d, 7, 16);
+      const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 50);
+
+      // Petits outils pour fabriquer des formes
+      const mat = (c, o) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.85 }, o));
+      const box = (w, h, d, c, x, y, z) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+        m.position.set(x, y, z); scene.add(m); return m;
+      };
+      const ball = (r, c, x, y, z, parent) => {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 16), mat(c));
+        m.position.set(x, y, z); (parent || scene).add(m); return m;
+      };
+      const neon = (w, h, d, c, x, y, z) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c }));
+        m.position.set(x, y, z); scene.add(m);
+      };
+      // Un cylindre entre deux points (bras, jambes)
+      const membre = (a, b, r, c) => {
+        const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A);
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 10), mat(c));
+        m.position.copy(A).add(B).multiplyScalar(0.5);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+        scene.add(m);
+      };
+
+      // La chambre
+      box(12, 0.1, 12, 0x151522, 0, -0.05, 2);       // sol
+      box(12, 5, 0.1, 0x1a1a2c, 0, 2.5, -1.2);       // mur du fond
+      box(0.1, 5, 12, 0x171727, -3.2, 2.5, 2);       // mur de gauche
+      neon(5, 0.04, 0.04, 0x4d6bff, 0, 3.1, -1.12);  // néon bleu
+      neon(0.04, 0.04, 4, 0xff4f9a, -3.12, 2.8, 1);  // néon rose
+
+      // Le grand néon violet « ThePlug » sur le mur du fond
+      const nv = document.createElement("canvas");
+      nv.width = 1024; nv.height = 360;
+      const ngn = nv.getContext("2d");
+      const nTexte = new THREE.CanvasTexture(nv);
+      function dessinerNeon() {
+        ngn.clearRect(0, 0, 1024, 360);
+        let taille = 230;
+        do { ngn.font = taille + 'px "Mr Dafoe", cursive'; taille -= 10; }
+        while (ngn.measureText("ThePlug").width > 880 && taille > 60);
+        ngn.textAlign = "center";
+        ngn.textBaseline = "middle";
+        // 3 couches : grand halo violet, tube violet clair, coeur presque blanc
+        [[70, "#9d1cff", "#9d1cff"], [30, "#b44bff", "#c77dff"], [10, "#ffffff", "#f4e8ff"]].forEach(([flou, halo, couleur]) => {
+          ngn.shadowBlur = flou;
+          ngn.shadowColor = halo;
+          ngn.fillStyle = couleur;
+          ngn.fillText("ThePlug", 512, 190);
+        });
+        nTexte.needsUpdate = true;
+      }
+      dessinerNeon();
+      // On redessine quand la police calligraphique est chargée
+      if (document.fonts && document.fonts.load) {
+        document.fonts.load('200px "Mr Dafoe"').then(dessinerNeon).catch(() => {});
+      }
+      const enseigne = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 1.12),
+        new THREE.MeshBasicMaterial({ map: nTexte, transparent: true, depthWrite: false })
+      );
+      enseigne.position.set(0, 2.4, -1.13);
+      scene.add(enseigne);
+
+      // Le bureau
+      box(2.8, 0.08, 1.1, 0x2b2233, 0, 0.78, -0.62);
+      [-1.3, 1.3].forEach(x => [-1.1, -0.15].forEach(z => box(0.08, 0.74, 0.08, 0x1a1520, x, 0.37, z)));
+      box(0.8, 0.03, 0.26, 0x0c0c14, 0, 0.83, -0.3); // clavier
+
+
+      // Bras articulé de studio + micro à condensateur et filtre anti-pop (côté gauche du bureau)
+      const acier = 0x14141b;
+      box(0.12, 0.03, 0.1, acier, -1.25, 0.84, -0.95);                   // pince fixée au bureau
+      membre([-1.25, 0.84, -0.95], [-1.25, 1.55, -0.95], 0.016, acier);  // colonne
+      ball(0.03, acier, -1.25, 1.55, -0.95);                             // articulation
+      membre([-1.25, 1.55, -0.95], [-1.1, 1.78, -0.62], 0.012, acier);   // bras bas
+      ball(0.026, acier, -1.1, 1.78, -0.62);                             // coude
+      membre([-1.1, 1.78, -0.62], [-0.98, 1.58, -0.3], 0.012, acier);    // bras haut
+      ball(0.022, acier, -0.98, 1.58, -0.3);
+      const micro = new THREE.Group();
+      micro.position.set(-0.98, 1.4, -0.3);
+      scene.add(micro);
+      const mm = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); micro.add(o); return o; };
+      mm(new THREE.CylinderGeometry(0.042, 0.042, 0.24, 20), mat(0x1c1c24, { metalness: 0.6, roughness: 0.4 }), 0, 0, 0); // corps
+      mm(new THREE.SphereGeometry(0.048, 16, 12), mat(0xc9ccd4, { metalness: 0.8, roughness: 0.35 }), 0, -0.13, 0);      // capsule (tête en bas)
+      mm(new THREE.TorusGeometry(0.062, 0.005, 8, 24), mat(acier), 0, 0.02, 0).rotation.x = Math.PI / 2;                  // suspension anti-chocs
+      mm(new THREE.CylinderGeometry(0.006, 0.006, 0.1, 8), mat(acier), 0, 0.17, 0);                                      // fixation
+      mm(new THREE.CylinderGeometry(0.095, 0.095, 0.006, 28),
+         new THREE.MeshStandardMaterial({ color: 0x0a0a0e, transparent: true, opacity: 0.55 }), 0, -0.13, 0.2).rotation.x = Math.PI / 2; // filtre anti-pop
+      mm(new THREE.TorusGeometry(0.095, 0.005, 8, 28), mat(0x777b86, { metalness: 0.8 }), 0, -0.13, 0.2);                // cerceau du filtre
+      mm(new THREE.CylinderGeometry(0.004, 0.004, 0.2, 6), mat(acier), 0, -0.13, 0.1).rotation.x = Math.PI / 2;           // tige du filtre
+
+      // Gobelet transparent de sirop violet fluo qui dégouline (côté droit du bureau)
+      const gx = 0.95, gy = 0.82, gz = -0.38, gh = 0.26, gb = 0.052, gt = 0.082;
+      const rayonA = (h) => gb + (gt - gb) * h / gh; // rayon du gobelet à la hauteur h
+      const sirop = mat(0xb400ff, { emissive: 0x9a00ff, emissiveIntensity: 1, roughness: 0.2 });
+      const tubeSirop = (A, B, r) => {
+        const a = new THREE.Vector3(...A), b = new THREE.Vector3(...B), d = b.clone().sub(a);
+        const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 10), sirop);
+        o.position.copy(a).add(b).multiplyScalar(0.5);
+        o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+        scene.add(o);
+      };
+      const verre = new THREE.Mesh(new THREE.CylinderGeometry(gt, gb, gh, 28, 1, true),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false }));
+      verre.position.set(gx, gy + gh / 2, gz);
+      scene.add(verre);
+      const liquide = new THREE.Mesh(new THREE.CylinderGeometry(gt - 0.006, gb - 0.004, gh - 0.03, 28), sirop);
+      liquide.position.set(gx, gy + 0.004 + (gh - 0.03) / 2, gz);
+      scene.add(liquide);
+      const bord = new THREE.Mesh(new THREE.TorusGeometry(gt, 0.011, 8, 28), sirop); // sirop qui déborde
+      bord.rotation.x = Math.PI / 2;
+      bord.position.set(gx, gy + gh - 0.012, gz);
+      scene.add(bord);
+      // coulées sur les parois, avec une goutte au bout
+      [[0.3, 0.17], [1.3, 0.1], [2.2, 0.21], [3.2, 0.12], [4.2, 0.16], [5.3, 0.09]].forEach(([a, L]) => {
+        const h1 = gh - 0.012, h2 = h1 - L;
+        const P = (h) => [gx + Math.cos(a) * (rayonA(h) + 0.004), gy + h, gz + Math.sin(a) * (rayonA(h) + 0.004)];
+        tubeSirop(P(h1), P(h2), 0.0085);
+        const f = P(h2), goutte = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 10, 8), sirop);
+        goutte.position.set(f[0], f[1], f[2]);
+        scene.add(goutte);
+      });
+      // flaques sur le bureau
+      [[0.04, 0.02, 0.1], [-0.1, 0.08, 0.035], [0.12, -0.1, 0.025]].forEach(([dx, dz, r]) => {
+        const flaque = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.004, 20), sirop);
+        flaque.position.set(gx + dx, gy + 0.002, gz + dz);
+        scene.add(flaque);
+      });
+      const lumiereSirop = new THREE.PointLight(0xb400ff, 0.8, 2.4);
+      lumiereSirop.position.set(gx, gy + 0.3, gz + 0.1);
+      scene.add(lumiereSirop);
+
+      // L'écran (dessiné sur un canvas, animé à chaque image)
+      box(1.4, 0.85, 0.06, 0x0b0b12, 0, 1.38, -0.9);
+      box(0.1, 0.35, 0.08, 0x0b0b12, 0, 0.98, -0.9);
+      box(0.5, 0.03, 0.25, 0x0b0b12, 0, 0.83, -0.85);
+      const cv = document.createElement("canvas");
+      cv.width = 768; cv.height = 448;
+      const g = cv.getContext("2d");
+      const tex = new THREE.CanvasTexture(cv);
+      const ecran = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.76), new THREE.MeshBasicMaterial({ map: tex }));
+      ecran.position.set(0, 1.38, -0.865);
+      scene.add(ecran);
+
+      // ----- Écran : une session d'écoute en direct (onde sonore, chat et réactions) -----
+      const EW = 768, EH = 448, VW = 470; // VW = largeur de la zone « visualiseur »
+      const pseudos = ["xX_d4rk_Xx", "lilplug92", "kyo.beats", "miss_vhs", "n0ctis", "yung_fr", "tr4pgod", "sh1bu", "vhs.kid", "mxlo", "p3tit_d", "nova.wav"];
+      const phrases = ["MAIS C'EST QUOI ÇA 🔥", "TROP LOURD", "BROOOOO 😭", "HIT HIT HIT", "C'EST UNE FOLIE", "NEED THIS RN", "LE PROD EST INCROYABLE", "ON VEUT LA SUITE", "🤯🤯🤯", "LA MÉLO 😭❤️", "SON À FOND 🔥", "ENCORE ENCORE", "J'EN PEUX PLUS 😭", "ABSOLUMENT FOU", "GOAT 🐐", "SANS DÉCONNER 🔥"];
+      const emojis = ["🔥", "👏", "😭", "🤯", "❤️", "💜", "🙌"];
+      const couleursChat = ["#ff4f9a", "#6fe3ff", "#ffd23f", "#b44bff", "#3ddc84", "#ff8a4f"];
+      const pick = (a) => a[Math.floor(Math.random() * a.length)];
+      const chat = [], reactions = [];
+      let prochainMsg = 0, prochaineReac = 0, defil = 0, dernierDessin = -1;
+      const lent = reduit ? 2.5 : 1; // moins d'agitation si « réduire les animations »
+      const degrade = g.createLinearGradient(30, 0, VW - 30, 0);
+      degrade.addColorStop(0, "#6f7bff"); degrade.addColorStop(0.5, "#b44bff"); degrade.addColorStop(1, "#ff4f9a");
+
+      function dessinerEcran(t, survol) {
+        if (t - dernierDessin < 1 / 30) return; // 30 images par seconde suffisent pour l'écran
+        const dt = Math.min(t - dernierDessin, 0.1);
+        dernierDessin = t;
+        g.textBaseline = "middle";
+
+        // fond + barre du haut « LIVE »
+        g.fillStyle = survol ? "#1a1250" : "#0d0b24"; g.fillRect(0, 0, EW, EH);
+        g.fillStyle = "#07061a"; g.fillRect(0, 0, EW, 44);
+        g.fillStyle = Math.sin(t * 5) > 0 ? "#ff3355" : "#a01a33";
+        g.beginPath(); g.arc(24, 22, 7, 0, 7); g.fill();
+        g.fillStyle = "#fff"; g.font = "bold 16px sans-serif"; g.textAlign = "left";
+        g.fillText("LIVE  ·  " + (1200 + Math.floor(t * 1.3 + 30 * Math.sin(t * 0.5))) + " auditeurs", 40, 22);
+        g.textAlign = "right"; g.fillStyle = "#ffd23f"; g.fillText("ThePlug", EW - 16, 22);
+
+        // indicateur de lecture : titre et artiste
+        g.textAlign = "left";
+        g.fillStyle = "#b44bff"; g.font = "bold 13px sans-serif"; g.fillText("▶  EN LECTURE", 30, 74);
+        g.fillStyle = "#fff"; g.font = "bold 28px sans-serif"; g.fillText("Midnight Drive", 30, 104);
+        g.fillStyle = "#a79ec2"; g.font = "16px sans-serif"; g.fillText("prod. DJ Sable", 30, 130);
+
+        // onde sonore animée (40 barres symétriques qui pulsent sur le tempo)
+        const pulse = Math.pow(Math.abs(Math.sin(t * Math.PI * 1.5)), 3);
+        g.fillStyle = degrade;
+        for (let i = 0; i < 40; i++) {
+          const bruit = Math.abs(Math.sin(t * 3.1 + i * 0.45) * Math.cos(t * 1.7 + i * 0.21));
+          const enveloppe = 0.35 + 0.65 * Math.sin((i / 39) * Math.PI);
+          const h = 8 + (0.25 + 0.75 * pulse) * (0.3 + 0.7 * bruit) * enveloppe * 92;
+          g.fillRect(30 + i * 10.25, 255 - h, 6, h * 2);
+        }
+
+        // barre de progression et temps
+        const avance = (t * 0.015) % 1, sec = Math.floor(avance * 182);
+        g.fillStyle = "#2a2450"; g.fillRect(30, 372, VW - 60, 6);
+        g.fillStyle = degrade; g.fillRect(30, 372, (VW - 60) * avance, 6);
+        g.fillStyle = "#a79ec2"; g.font = "12px sans-serif";
+        g.fillText(Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0") + " / 3:02", 30, 392);
+
+        // réactions emoji qui montent sur le visualiseur
+        if (!reduit && t > prochaineReac) {
+          reactions.push({ e: pick(emojis), x: 50 + Math.random() * (VW - 100), t0: t, d: (Math.random() - 0.5) * 40 });
+          prochaineReac = t + 0.25 + Math.random() * 0.35;
+        }
+        g.textAlign = "center";
+        for (let i = reactions.length - 1; i >= 0; i--) {
+          const r = reactions[i], a = (t - r.t0) / 1.8;
+          if (a >= 1) { reactions.splice(i, 1); continue; }
+          g.globalAlpha = Math.min(1, (1 - a) * 2);
+          g.font = Math.round(22 + 16 * Math.min(1, a * 6)) + "px sans-serif"; // petit effet « pop »
+          g.fillText(r.e, r.x + Math.sin(a * 6 + r.x) * 8 + r.d * a, 360 - a * 210);
+        }
+        g.globalAlpha = 1;
+
+        // chat en direct : colonne de droite, nouveau message toutes les ~0,9 s
+        g.fillStyle = "#0a0820"; g.fillRect(VW, 44, EW - VW, EH - 100);
+        g.fillStyle = "#a79ec2"; g.font = "bold 12px sans-serif"; g.textAlign = "left";
+        g.fillText("CHAT EN DIRECT", VW + 14, 62);
+        if (t > prochainMsg) {
+          chat.push({ nom: pick(pseudos), txt: pick(phrases), t0: t, c: pick(couleursChat) });
+          if (chat.length > 9) chat.shift();
+          defil += 40;
+          prochainMsg = t + (0.6 + Math.random() * 0.8) * lent;
+        }
+        defil *= Math.exp(-dt * 9); // les lignes glissent vers le haut en douceur
+        g.save();
+        g.beginPath(); g.rect(VW + 1, 74, EW - VW - 1, EH - 130); g.clip();
+        chat.forEach((m, i) => {
+          const y = 352 - (chat.length - 1 - i) * 40 + defil;
+          g.globalAlpha = Math.max(0, Math.min(1, (t - m.t0) / 0.3, (y - 74) / 60));
+          g.fillStyle = m.c; g.font = "bold 12px sans-serif"; g.fillText(m.nom, VW + 14, y + 8);
+          g.fillStyle = "#fff"; g.font = "bold 16px sans-serif"; g.fillText(m.txt, VW + 14, y + 26);
+        });
+        g.restore();
+        g.globalAlpha = 1;
+
+        // bandeau du bas : invitation à se connecter
+        g.fillStyle = survol ? "#b44bff" : "#1a1640"; g.fillRect(0, EH - 56, EW, 56);
+        g.fillStyle = "#fff"; g.font = "bold 20px sans-serif"; g.textAlign = "center";
+        g.fillText(survol ? "▶  Clique pour te connecter" : "Connecte-toi pour partager tes sons", EW / 2, EH - 28);
+        tex.needsUpdate = true;
+      }
+
+      // Les lumières
+      scene.add(new THREE.AmbientLight(0x303060, 0.7));
+      const lumiereEcran = new THREE.PointLight(0x6f7bff, 1.4, 6);
+      lumiereEcran.position.set(0, 1.4, -0.2);
+      scene.add(lumiereEcran);
+      const lumiereRose = new THREE.PointLight(0xff4f9a, 0.9, 7);
+      lumiereRose.position.set(-2.6, 2.6, 0.5);
+      scene.add(lumiereRose);
+      const lumiereNeon = new THREE.PointLight(0xb44bff, 1.3, 7);
+      lumiereNeon.position.set(0, 2.4, -0.5);
+      scene.add(lumiereNeon);
+
+      // Billets de banque éparpillés au sol (texture dessinée ; un sur trois est froissé)
+      const bc = document.createElement("canvas");
+      bc.width = 256; bc.height = 128;
+      const bg = bc.getContext("2d");
+      bg.fillStyle = "#5f9460"; bg.fillRect(0, 0, 256, 128);
+      bg.strokeStyle = "#d8ecc8"; bg.lineWidth = 5; bg.strokeRect(8, 8, 240, 112);
+      bg.strokeStyle = "#3d6b40"; bg.lineWidth = 2; bg.strokeRect(16, 16, 224, 96);
+      bg.fillStyle = "#8fbf8a"; bg.beginPath(); bg.ellipse(128, 64, 38, 44, 0, 0, Math.PI * 2); bg.fill(); bg.stroke();
+      bg.fillStyle = "#2f5a33"; bg.textAlign = "center"; bg.textBaseline = "middle";
+      bg.font = "bold 36px serif"; bg.fillText("100", 128, 66);
+      bg.font = "bold 20px serif"; bg.fillText("100", 42, 34); bg.fillText("100", 214, 96);
+      const billetTex = new THREE.CanvasTexture(bc);
+      let germe = 7;
+      const alea = () => (germe = (germe * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 16; i++) {
+        const geo = new THREE.PlaneGeometry(0.26, 0.12, 8, 4);
+        if (i % 3 === 0) { // billet froissé
+          const pos = geo.attributes.position;
+          for (let v = 0; v < pos.count; v++) pos.setZ(v, (alea() - 0.5) * 0.03);
+          geo.computeVertexNormals();
+        }
+        const billet = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+          map: billetTex, roughness: 0.9, side: THREE.DoubleSide, color: i % 2 ? 0xffffff : 0xe6f2dc
+        }));
+        const z = i < 10 ? [-1.5, 1.6, 0.3, 1.9] : [-2.4, 2.4, -0.1, 3]; // 10 près du bureau et de la chaise, le reste plus loin
+        billet.position.set(z[0] + alea() * (z[1] - z[0]), 0.004 + i * 0.0006, z[2] + alea() * (z[3] - z[2]));
+        billet.rotation.set(-Math.PI / 2 + (alea() - 0.5) * 0.12, 0, alea() * Math.PI * 2);
+        scene.add(billet);
+      }
+
+      // Le personnage
+      const sweat = 0x2d2850, peau = 0x9c7a64;
+      box(0.7, 0.08, 0.7, 0x0f0f18, 0, 0.5, 0.62);   // assise
+      box(0.7, 0.85, 0.08, 0x0f0f18, 0, 0.95, 1.0);  // dossier
+      box(0.06, 0.45, 0.06, 0x0a0a10, 0, 0.25, 0.62);
+      const torse = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.72, 14), mat(sweat));
+      torse.position.set(0, 0.98, 0.62);
+      scene.add(torse);
+      // Jean skinny sombre, très ajusté et déchiré (silhouette slim façon Dior Homme)
+      const denim = 0x151b2b, denimClair = 0x2d3856;
+      function jean(s) {
+        const x = s * 0.17;
+        membre([x, 0.58, 0.62], [x, 0.58, -0.1], 0.082, denim);   // cuisse très fine
+        membre([x, 0.58, -0.1], [x, 0.2, -0.15], 0.062, denim);   // mollet encore plus fin
+        ball(0.075, denim, x, 0.58, -0.1);                        // genou
+        box(0.1, 0.012, 0.14, denimClair, x, 0.664, 0.25);        // zone délavée sur la cuisse
+        box(0.075, 0.012, 0.1, peau, x, 0.667, -0.06);            // déchirure du genou (peau visible)
+        [-0.03, 0, 0.03].forEach(dz => box(0.075, 0.006, 0.006, 0xcfd3e0, x, 0.675, -0.06 + dz)); // fils effilochés
+        box(0.012, 0.05, 0.09, peau, x + s * 0.083, 0.57, 0.12);  // déchirure sur le côté de la cuisse
+        [0.09, 0.12, 0.15].forEach(z => box(0.006, 0.05, 0.006, 0xcfd3e0, x + s * 0.09, 0.57, z));
+        box(0.05, 0.07, 0.012, peau, x, 0.41, -0.184);            // déchirure sur le tibia
+        box(0.06, 0.012, 0.012, 0xcfd3e0, x, 0.41, -0.19);
+      }
+
+      // Maison Margiela Future blanches (2015) : silhouette montante, gros volume, larges bandes de fermeture
+      const blanc = 0xf5f3ee, creme = 0xe6e0d0, bande = 0xd6d6dc;
+      function basket(s) {
+        const gr = new THREE.Group();
+        gr.position.set(s * 0.17, 0, -0.2);
+        scene.add(gr);
+        const b = (w, h, d, c, x, y, z) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+          m.position.set(x, y, z); gr.add(m); return m;
+        };
+        b(0.2, 0.07, 0.38, creme, 0, 0.035, 0);          // semelle épaisse
+        b(0.17, 0.1, 0.32, blanc, 0, 0.12, 0);           // pied
+        const bout = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), mat(blanc));
+        bout.scale.set(1, 0.75, 1.1); bout.position.set(0, 0.12, -0.15); gr.add(bout); // bout arrondi
+        b(0.17, 0.2, 0.15, blanc, 0, 0.27, 0.08);        // tige montante façon chaussette
+        b(0.15, 0.04, 0.13, creme, 0, 0.39, 0.08);       // col
+        b(0.19, 0.03, 0.1, bande, 0, 0.18, -0.1);        // larges bandes à scratch
+        b(0.19, 0.03, 0.1, bande, 0, 0.19, 0.0);
+        b(0.19, 0.028, 0.1, bande, 0, 0.3, 0.08);
+        b(0.15, 0.08, 0.04, creme, 0, 0.17, 0.2);        // contrefort du talon
+      }
+
+      [-1, 1].forEach(s => {
+        ball(0.2, sweat, s * 0.3, 1.27, 0.62);                                // épaules
+        membre([s * 0.34, 1.2, 0.62], [s * 0.2, 0.9, -0.3], 0.07, sweat);     // bras
+        ball(0.07, peau, s * 0.2, 0.88, -0.3);                                 // mains
+        jean(s);
+        basket(s);
+      });
+
+      // La tête : capuche + casque
+      const tete = new THREE.Group();
+      tete.position.set(0, 1.55, 0.62);
+      scene.add(tete);
+      ball(0.27, sweat, 0, 0, 0.02, tete);        // capuche
+      ball(0.2, 0x242040, 0, -0.1, 0.18, tete);   // pli de la capuche
+      // Casque de studio façon Beyerdynamic DT 770 Pro : arceau noir matelassé, grosses oreillettes rondes
+      const noir = 0x0c0c10, velours = 0x26262c, argent = 0xb9bcc4;
+      tete.add(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.022, 10, 32, Math.PI), mat(noir, { roughness: 0.5 }))); // arceau
+      const coussinArceau = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 10, 16, Math.PI / 2.6), mat(0x1b1b21)); // matelassage
+      coussinArceau.rotation.z = Math.PI / 2 - Math.PI / 5.2; // centré sur le sommet de la tête
+      tete.add(coussinArceau);
+      const surTete = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); tete.add(o); return o; };
+      [-1, 1].forEach(s => {
+        // fourche métallique qui relie l'arceau à l'oreillette
+        surTete(new THREE.BoxGeometry(0.02, 0.014, 0.27), mat(noir), s * 0.305, 0.1, 0);
+        [-1, 1].forEach(z => surTete(new THREE.BoxGeometry(0.02, 0.22, 0.014), mat(noir), s * 0.305, -0.01, z * 0.135));
+        const cote = new THREE.Group();
+        cote.position.set(s * 0.285, -0.03, 0);
+        cote.rotation.z = -s * Math.PI / 2; // l'axe des cylindres pointe vers l'extérieur
+        tete.add(cote);
+        const piece = (geo, mt, y) => { const o = new THREE.Mesh(geo, mt); o.position.y = y; cote.add(o); return o; };
+        piece(new THREE.CylinderGeometry(0.125, 0.125, 0.05, 28), mat(velours, { roughness: 1 }), -0.03);   // coussin velours épais
+        piece(new THREE.CylinderGeometry(0.135, 0.135, 0.075, 28), mat(noir, { roughness: 0.4 }), 0.03);    // coque noire
+        piece(new THREE.CylinderGeometry(0.095, 0.095, 0.006, 28), mat(0x15151a, { metalness: 0.5 }), 0.069); // grille
+        const anneau = piece(new THREE.TorusGeometry(0.105, 0.008, 8, 28), mat(argent, { metalness: 0.8, roughness: 0.3 }), 0.069);
+        anneau.rotation.x = Math.PI / 2; // anneau argenté de la coque
+      });
+
+      // Les notes de musique qui montent
+      const nc = document.createElement("canvas");
+      nc.width = nc.height = 64;
+      const ng = nc.getContext("2d");
+      ng.fillStyle = "#ffd23f"; ng.font = "bold 52px sans-serif"; ng.textAlign = "center";
+      ng.fillText("♪", 32, 50);
+      const nTex = new THREE.CanvasTexture(nc);
+      const notes = [...Array(6)].map(() => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: nTex, transparent: true, depthWrite: false }));
+        s.scale.set(0.22, 0.22, 0.22);
+        s.visible = !reduit;
+        scene.add(s);
+        return s;
+      });
+
+      // Caméra, souris et clic sur l'écran
+      const rayon = new THREE.Raycaster();
+      const sou = new THREE.Vector2(-5, -5);
+      let survol = false, mx = 0, my = 0;
+      let mode = "idle", p = 0, k = 0; // idle = repos, in = zoom avant, zoom = connexion ouverte, out = retour
+      const base = new THREE.Vector3(2.4, 1.9, 4.2), cible = new THREE.Vector3(0, 1.5, 0.2);
+      const zoomPos = new THREE.Vector3(0.75, 1.4, 0.25), zoomCible = new THREE.Vector3(0, 1.36, -0.85);
+      const cam = new THREE.Vector3(), regard = new THREE.Vector3();
+
+      addEventListener("pointermove", (e) => {
+        mx = e.clientX / innerWidth * 2 - 1;
+        my = e.clientY / innerHeight * 2 - 1;
+        sou.set(mx, -my);
+      });
+      $("scene").addEventListener("click", (e) => {
+        if (mode !== "idle") return;
+        sou.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight * 2 - 1));
+        rayon.setFromCamera(sou, camera);
+        if (rayon.intersectObject(ecran).length) aller();
+      });
+
+      aller = () => { if (mode === "idle") { mode = "in"; p = 0; $("hint").classList.add("cache"); } };
+      retourner = () => { mode = "out"; p = 0; $("hint").classList.remove("cache"); };
+
+      function taille() {
+        renderer.setSize(innerWidth, innerHeight, false);
+        camera.aspect = innerWidth / innerHeight;
+        camera.fov = camera.aspect < 1 ? 65 : 45;
+        camera.updateProjectionMatrix();
+      }
+      addEventListener("resize", taille);
+      taille();
+
+      // La boucle d'animation
+      const horloge = new THREE.Clock();
+      function boucle() {
+        requestAnimationFrame(boucle);
+        const dt = Math.min(horloge.getDelta(), 0.05), t = horloge.elapsedTime;
+
+        rayon.setFromCamera(sou, camera);
+        survol = mode === "idle" && rayon.intersectObject(ecran).length > 0;
+        $("scene").style.cursor = survol ? "pointer" : "default";
+
+        if (mode === "in" || mode === "out") {
+          p = Math.min(1, p + dt / (reduit ? 0.01 : 1.1));
+          const e = p * p * (3 - 2 * p);
+          k = mode === "in" ? e : 1 - e;
+          if (p === 1) {
+            if (mode === "in") { mode = "zoom"; ouvrir(); } else mode = "idle";
+          }
+        }
+        cam.set(base.x + mx * 0.5 * (1 - k), base.y - my * 0.25 * (1 - k), base.z).lerp(zoomPos, k);
+        regard.copy(cible).lerp(zoomCible, k);
+        camera.position.copy(cam);
+        camera.lookAt(regard);
+
+        // Il hoche la tête au rythme (90 battements par minute)
+        const a = reduit ? 0 : 1, beat = Math.sin(t * Math.PI * 2 * 1.5);
+        tete.rotation.z = 0.07 * beat * a;
+        tete.rotation.x = 0.05 * Math.sin(t * Math.PI * 1.5) * a;
+        tete.position.y = 1.55 + 0.02 * Math.abs(beat) * a;
+
+        notes.forEach((s, i) => {
+          const ph = (t * 0.35 + i / 6) % 1;
+          s.position.set(((i % 3) - 1) * 0.28 + Math.sin(t + i) * 0.06, 1.9 + ph * 1.1, 0.7);
+          s.material.opacity = Math.sin(ph * Math.PI);
+        });
+
+        lumiereEcran.intensity = 1.3 + Math.sin(t * 20) * 0.05 + Math.sin(t * 3) * 0.1;
+        // Petit scintillement du néon (rare et discret)
+        const scint = !reduit && Math.sin(t * 47) > 0.985 ? 0.6 : 1;
+        enseigne.material.opacity = scint;
+        lumiereNeon.intensity = 1.3 * scint;
+        sirop.emissiveIntensity = 0.9 + 0.25 * Math.sin(t * 2.2); // le sirop fluo palpite
+        dessinerEcran(t, survol);
+        renderer.render(scene, camera);
+      }
+      boucle();
+    }
+  </script>
+</body>
+</html>
